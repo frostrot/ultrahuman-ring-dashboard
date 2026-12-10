@@ -1,0 +1,22 @@
+[project]
+name = "uhring"
+version = "0.1.0"
+description = "Read an Ultrahuman Air ring directly over Bluetooth and keep the data locally"
+requires-python = ">=3.10"
+dependencies = ["bleak>=0.22"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[project.scripts]
+uhring = "uhring.cli:main"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["uhring"]
