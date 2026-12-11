@@ -32,30 +32,45 @@ async def scan(timeout: float = 15.0):
 class RingConnection:
     """Async context manager wrapping a bleak connection to one ring."""
 
-    def __init__(self, address: str | None = None, scan_timeout: float = 15.0):
+    def __init__(self, address: str | None = None, scan_timeout: float = 15.0, attempts: int = 5):
         self.address = address
         self.scan_timeout = scan_timeout
+        self.attempts = attempts
         self.client = None
         self._queue: asyncio.Queue[bytes] = asyncio.Queue()
 
     async def __aenter__(self) -> "RingConnection":
         from bleak import BleakClient, BleakScanner
 
-        if self.address:
-            device = await BleakScanner.find_device_by_address(self.address, timeout=self.scan_timeout)
-        else:
-            rings = await scan(self.scan_timeout)
-            device = rings[0][0] if rings else None
-        if device is None:
-            raise RuntimeError(
-                "No Ultrahuman ring found. Make sure it's on your finger or charger, nearby, and that "
-                "the Ultrahuman app on your phone isn't connected to it (turn the phone's Bluetooth off)."
-            )
-        log.info("Connecting to %s (%s)", device.name, device.address)
-        self.client = BleakClient(device)
-        await self.client.connect()
-        await self.client.start_notify(p.COMMAND_NOTIFY_CHAR, self._on_notify)
-        return self
+        last_error: Exception | None = None
+        for attempt in range(1, self.attempts + 1):
+            try:
+                if self.address:
+                    device = await BleakScanner.find_device_by_address(self.address, timeout=self.scan_timeout)
+                else:
+                    rings = await scan(self.scan_timeout)
+                    device = rings[0][0] if rings else None
+                if device is None:
+                    raise LookupError("ring not seen in scan")
+                log.info("Connecting to %s (%s), attempt %d", device.name, device.address, attempt)
+                self.client = BleakClient(device, timeout=20.0)
+                await self.client.connect()
+                await self.client.start_notify(p.COMMAND_NOTIFY_CHAR, self._on_notify)
+                return self
+            except Exception as e:  # noqa: BLE001 - retry any scan/connect failure
+                last_error = e
+                print(f"  attempt {attempt}/{self.attempts} failed: {type(e).__name__}: {e}", flush=True)
+                if self.client is not None:
+                    try:
+                        await self.client.disconnect()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    self.client = None
+                await asyncio.sleep(3)
+        raise RuntimeError(
+            "Could not connect to an Ultrahuman ring. Put it on its charger right next to the Mac (it advertises "
+            "constantly while charging) and make sure your phone's Bluetooth is off."
+        ) from last_error
 
     async def __aexit__(self, *exc) -> None:
         if self.client and self.client.is_connected:
