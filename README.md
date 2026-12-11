@@ -43,7 +43,12 @@ Syncs are incremental: the last fetched record index is remembered per ring. If 
 
 ## Firmware status
 
-Verified protocol: firmware 02.00.07.46 (Gadgetbridge). On firmware **02.01.76.03** (Ankit's ring, Dec 2026) device info and battery read fine, but the ring sends no reply to commands on `86f65002`, and its state characteristic returns 75 bytes instead of 7. Newer firmware probably added a handshake; `uhring probe` collects what we need to find it.
+Protocol documented by Gadgetbridge on firmware 02.00.07.46. Differences found on firmware **02.01.76.03** (Dec 2026):
+
+- Commands to `86f65001` must be sent as **write with response**; write-without-response is silently ignored.
+- Timestamp A in a record is sometimes a small counter, so we use timestamp B (then C) as the record time.
+- Bytes 4–7 of some records (HR, HRV, SpO2, type) carry values outside the documented ranges (e.g. SpO2 129, type 2), so their meaning may have shifted. Raw bytes are kept for re-decoding.
+- The state characteristic returns 75 bytes instead of 7, and there are extra services (`86f66001`, `86f63001`, an SMP/firmware-update service) not covered yet. `uhring probe` dumps them.
 
 ## Tests
 

@@ -14,7 +14,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS records (
     ring_serial      TEXT    NOT NULL,
     idx              INTEGER NOT NULL,
-    ts               INTEGER NOT NULL,  -- unix seconds, UTC
+    ts               INTEGER NOT NULL,  -- unix seconds, UTC (best of ts_a/b/c)
+    ts_a             INTEGER,
     ts_b             INTEGER,
     ts_c             INTEGER,
     hr               INTEGER,
@@ -48,7 +49,7 @@ CREATE TABLE IF NOT EXISTS sync_state (
 );
 """
 
-_COLS = ("idx", "ts", "ts_b", "ts_c", "hr", "hrv", "spo2", "measurement_type", "skin_temp_max",
+_COLS = ("idx", "ts", "ts_a", "ts_b", "ts_c", "hr", "hrv", "spo2", "measurement_type", "skin_temp_max",
          "skin_temp_min", "activity", "steps", "stress", "raw")
 
 
@@ -58,6 +59,10 @@ class Store:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.path)
         self.db.executescript(SCHEMA)
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(records)")}
+        if "ts_a" not in cols:  # databases created by v0.1.0
+            self.db.execute("ALTER TABLE records ADD COLUMN ts_a INTEGER")
+            self.db.commit()
 
     def close(self) -> None:
         self.db.close()
@@ -69,7 +74,7 @@ class Store:
             f"INSERT OR IGNORE INTO records (ring_serial, {', '.join(_COLS)}, synced_at) "
             f"VALUES (?, {', '.join('?' * len(_COLS))}, ?)",
             [
-                (serial, r.index, r.ts, r.ts_b, r.ts_c, r.hr, r.hrv, r.spo2, r.measurement_type,
+                (serial, r.index, r.ts, r.ts_a, r.ts_b, r.ts_c, r.hr, r.hrv, r.spo2, r.measurement_type,
                  r.skin_temp_max, r.skin_temp_min, r.activity, r.steps, r.stress, r.raw, now)
                 for r in records
             ],

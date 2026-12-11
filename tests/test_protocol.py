@@ -61,3 +61,26 @@ def test_device_state():
     s = p.parse_device_state(bytes([87, 0, 0, 0, 0, 1, 31]))
     assert s.battery == 87 and s.charging and s.device_temp_c == 31
     assert p.parse_device_state(bytes(7)) is None
+
+
+# Captured from a real Ultrahuman Air, firmware 02.01.76.03 (Dec 2026): one 32-byte
+# record from the cached value of the 86f65002 characteristic.
+REAL_RECORD = bytes.fromhex(
+    "51a01b6b5d60810251a01b6bf6280442f628044251a01b6b000000004701d328"
+)
+# Same capture, a record whose timestamp A is a small counter rather than unix time.
+REAL_RECORD_COUNTER_TS = bytes.fromhex(
+    "955e00003760810241a01b6bf6280442f628044241a01b6b000000004701cd28"
+)
+
+
+def test_real_firmware_record():
+    r = p.parse_record(REAL_RECORD)
+    assert r.index == 0x28D3 and r.ts == 0x6B1BA051
+    assert r.hr == 0x5D and r.skin_temp_max == pytest.approx(33.04, abs=0.01)
+    assert r.stress == 0x0147
+
+
+def test_counter_timestamp_falls_back_to_b():
+    r = p.parse_record(REAL_RECORD_COUNTER_TS)
+    assert r.ts_a == 0x5E95 and r.ts == 0x6B1BA041

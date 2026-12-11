@@ -89,7 +89,9 @@ class RingConnection:
             raise p.ProtocolError("refusing to send a non-read-only command")
         while not self._queue.empty():
             self._queue.get_nowait()
-        await self.client.write_gatt_char(p.COMMAND_WRITE_CHAR, payload, response=False)
+        # The command characteristic only supports write-with-response on firmware
+        # 02.01.76.03; a write-without-response is silently ignored.
+        await self.client.write_gatt_char(p.COMMAND_WRITE_CHAR, payload, response=True)
         frames: list[bytes] = []
         while True:
             try:

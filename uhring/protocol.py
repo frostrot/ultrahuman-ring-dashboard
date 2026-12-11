@@ -120,7 +120,8 @@ def parse_device_state(data: bytes) -> DeviceState | None:
 @dataclass
 class Record:
     index: int
-    ts: int  # timestamp A, unix seconds UTC
+    ts: int  # best timestamp (unix seconds UTC), see pick_timestamp
+    ts_a: int
     ts_b: int
     ts_c: int
     hr: int | None
@@ -142,6 +143,19 @@ class Record:
         return asdict(self)
 
 
+# Plausible range for a record timestamp: 2020-01-01 .. 2100-01-01
+_TS_MIN, _TS_MAX = 1577836800, 4102444800
+
+
+def pick_timestamp(ts_a: int, ts_b: int, ts_c: int) -> int:
+    """On firmware 02.01.76.03 timestamp A is sometimes a small counter, not a
+    unix time, while B and C are consistent. Prefer B, then C, then A."""
+    for t in (ts_b, ts_c, ts_a):
+        if _TS_MIN <= t < _TS_MAX:
+            return t
+    return ts_a
+
+
 def _none_if_zero(v):
     return v if v else None
 
@@ -155,7 +169,8 @@ def parse_record(chunk: bytes) -> Record:
     on_finger = mtype != 100
     return Record(
         index=idx,
-        ts=ts_a,
+        ts=pick_timestamp(ts_a, ts_b, ts_c),
+        ts_a=ts_a,
         ts_b=ts_b,
         ts_c=ts_c,
         hr=_none_if_zero(hr),
