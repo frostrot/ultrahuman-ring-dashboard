@@ -35,6 +35,15 @@ async def cmd_info(args):
     return 0
 
 
+async def cmd_probe(args):
+    lines = await client.probe(args.address)
+    if args.out:
+        with open(args.out, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        print(f"Wrote {args.out}")
+    return 0
+
+
 async def cmd_sync(args):
     store = Store(args.db)
     async with client.RingConnection(args.address) as ring:
@@ -110,6 +119,9 @@ def main(argv=None):
         s.add_argument("--address", help="ring address/UUID from 'uhring scan' (default: nearest ring)")
         if name == "sync":
             s.add_argument("--full", action="store_true", help="refetch everything the ring holds")
+    s = sub.add_parser("probe", help="read-only diagnosis: list services, try harmless commands, log replies")
+    s.add_argument("--address")
+    s.add_argument("--out", help="also save the log to this file")
     s = sub.add_parser("export", help="export records to CSV")
     s.add_argument("out", nargs="?", default="-")
     s = sub.add_parser("stats", help="daily summary of stored records")
@@ -118,8 +130,8 @@ def main(argv=None):
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING, format="%(levelname)s %(message)s")
     if args.verbose:
         logging.getLogger("bleak").setLevel(logging.INFO)
-    if args.cmd in ("scan", "info", "sync"):
-        return asyncio.run({"scan": cmd_scan, "info": cmd_info, "sync": cmd_sync}[args.cmd](args))
+    if args.cmd in ("scan", "info", "sync", "probe"):
+        return asyncio.run({"scan": cmd_scan, "info": cmd_info, "sync": cmd_sync, "probe": cmd_probe}[args.cmd](args))
     return {"export": cmd_export, "stats": cmd_stats}[args.cmd](args)
 
 

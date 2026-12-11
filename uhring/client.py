@@ -20,7 +20,7 @@ class Transport(Protocol):
 
 # --- Bluetooth -------------------------------------------------------------
 
-async def scan(timeout: float = 8.0):
+async def scan(timeout: float = 15.0):
     """Return nearby Ultrahuman rings as (BLEDevice, rssi) pairs."""
     from bleak import BleakScanner
 
@@ -32,7 +32,7 @@ async def scan(timeout: float = 8.0):
 class RingConnection:
     """Async context manager wrapping a bleak connection to one ring."""
 
-    def __init__(self, address: str | None = None, scan_timeout: float = 8.0):
+    def __init__(self, address: str | None = None, scan_timeout: float = 15.0):
         self.address = address
         self.scan_timeout = scan_timeout
         self.client = None
@@ -102,6 +102,70 @@ class RingConnection:
                 if until and until(frames):
                     break
         return frames
+
+
+async def probe(address: str | None = None, scan_timeout: float = 15.0, wait: float = 3.0) -> list[str]:
+    """Read-only diagnosis for rings that don't answer commands.
+
+    Lists every service/characteristic, subscribes to every notify/indicate
+    characteristic, then sends the harmless 0x05 (get time) and 0x08 (latest
+    index) both as write-without-response and write-with-response, logging
+    anything that comes back on any characteristic.
+    """
+    from bleak import BleakClient, BleakScanner
+
+    out: list[str] = []
+
+    def say(s: str) -> None:
+        out.append(s)
+        print(s, flush=True)
+
+    if address:
+        device = await BleakScanner.find_device_by_address(address, timeout=scan_timeout)
+    else:
+        rings = await scan(scan_timeout)
+        device = rings[0][0] if rings else None
+    if device is None:
+        raise RuntimeError("No Ultrahuman ring found (keep it right next to the Mac, phone Bluetooth off).")
+    say(f"device {device.name} {device.address}")
+    async with BleakClient(device) as c:
+        say(f"mtu {getattr(c, 'mtu_size', '?')}")
+        notifiable = []
+        for svc in c.services:
+            say(f"service {svc.uuid} ({svc.description})")
+            for ch in svc.characteristics:
+                line = f"  char {ch.uuid} [{','.join(ch.properties)}] handle={ch.handle}"
+                if "read" in ch.properties:
+                    try:
+                        line += f" value={bytes(await c.read_gatt_char(ch)).hex()}"
+                    except Exception as e:  # noqa: BLE001
+                        line += f" read-error={type(e).__name__}: {e}"
+                say(line)
+                if {"notify", "indicate"} & set(ch.properties):
+                    notifiable.append(ch)
+
+        def handler(ch):
+            return lambda _c, data: say(f"  <- {ch.uuid}: {bytes(data).hex()}")
+
+        for ch in notifiable:
+            try:
+                await c.start_notify(ch, handler(ch))
+                say(f"subscribed {ch.uuid}")
+            except Exception as e:  # noqa: BLE001
+                say(f"subscribe-error {ch.uuid}: {type(e).__name__}: {e}")
+
+        await asyncio.sleep(wait)  # anything unsolicited?
+        for opcode in (p.OP_GET_TIME, p.OP_GET_LATEST_INDEX):
+            for with_response in (False, True):
+                payload = p.build_request(opcode)
+                say(f"-> {payload.hex()} response={with_response}")
+                try:
+                    await c.write_gatt_char(p.COMMAND_WRITE_CHAR, payload, response=with_response)
+                except Exception as e:  # noqa: BLE001
+                    say(f"  write-error {type(e).__name__}: {e}")
+                await asyncio.sleep(wait)
+    say("done")
+    return out
 
 
 # --- Sync logic (transport-agnostic, unit-tested with a fake ring) ---------

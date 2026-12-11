@@ -20,7 +20,9 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e '.[dev]'
 ```
 
-The first Bluetooth command will make macOS ask whether Terminal (or your editor) may use Bluetooth. Allow it in **System Settings → Privacy & Security → Bluetooth**.
+Python 3.10+ is required (macOS ships 3.9; use `uv venv -p 3.12` or Homebrew Python).
+
+macOS only lets apps that declare Bluetooth use reach the radio. Run `uhring` from the **Claude app's Terminal panel** (or another terminal app that has Bluetooth permission under **System Settings → Privacy & Security → Bluetooth**); otherwise it crashes with exit code 134. Keep the ring close to the Mac: at RSSI around -75 scans miss it.
 
 The ring most likely accepts one connection at a time, so **turn your phone's Bluetooth off** (or force-quit the Ultrahuman app) while syncing.
 
@@ -34,9 +36,14 @@ uhring sync --full     # refetch everything the ring still holds
 uhring stats           # daily summary
 uhring export out.csv  # all records as CSV
 uhring -v sync         # print raw Bluetooth traffic (useful for debugging)
+uhring probe --out probe.txt  # read-only diagnosis if the ring does not answer commands
 ```
 
 Syncs are incremental: the last fetched record index is remembered per ring. If the ring's numbering goes backwards (after a reset), the tool notices and fetches everything again.
+
+## Firmware status
+
+Verified protocol: firmware 02.00.07.46 (Gadgetbridge). On firmware **02.01.76.03** (Ankit's ring, Dec 2026) device info and battery read fine, but the ring sends no reply to commands on `86f65002`, and its state characteristic returns 75 bytes instead of 7. Newer firmware probably added a handshake; `uhring probe` collects what we need to find it.
 
 ## Tests
 
